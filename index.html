@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Cards</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#172735;background:#f4f7f8}
+body{margin:0} main{max-width:900px;margin:auto;padding:24px}
+h1{margin-bottom:4px} .muted{color:#506371}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+section{background:white;border:1px solid #d5e2e6;border-radius:14px;padding:20px;box-shadow:0 4px 18px #1733420d}
+label{display:block;font-weight:650;margin:12px 0 5px}
+textarea{box-sizing:border-box;width:100%;min-height:72px;padding:10px;border:1px solid #a5b8c0;border-radius:8px;font:inherit;resize:vertical}
+button,.file{font:inherit;padding:9px 14px;border:1px solid #176255;background:#176255;color:white;border-radius:8px;cursor:pointer;margin:5px 5px 5px 0}
+button.secondary,.file{background:white;color:#176255} button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,textarea:focus-visible,.file:focus-within{outline:3px solid #edaa3b;outline-offset:2px}
+#card{border-radius:10px;background:#eef7f4;padding:20px;min-height:120px;white-space:pre-wrap;overflow-wrap:anywhere}
+#answer{border-top:1px solid #bdd8d0;padding-top:12px;margin-top:12px}
+ul{padding:0;list-style:none} li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #e2eceb;padding:10px 0}
+li span{white-space:pre-wrap;overflow-wrap:anywhere}
+.file{display:inline-block;font-weight:400} .file input{max-width:190px}
+@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:14px}}
+</style>
+</head>
+<body><main>
+<h1>Pocket Cards</h1>
+<p class="muted">A small offline flashcard deck. Your cards stay in this browser; export a backup if they matter to you.</p>
+<div class="grid">
+<section aria-labelledby="study-title"><h2 id="study-title">Study</h2>
+<p id="count" class="muted" aria-live="polite"></p>
+<div id="card"><strong id="front"></strong><div id="answer" hidden></div></div>
+<button id="reveal" type="button">Show answer</button><button id="next" type="button" class="secondary">Next card</button></section>
+<section aria-labelledby="add-title"><h2 id="add-title">Add a card</h2>
+<form id="form"><label for="question">Question</label><textarea id="question" required maxlength="2000"></textarea>
+<label for="response">Answer</label><textarea id="response" required maxlength="4000"></textarea>
+<button type="submit">Add card</button></form></section>
+</div>
+<section aria-labelledby="deck-title"><h2 id="deck-title">Your deck</h2>
+<p class="muted">Delete individual cards below. Backups are JSON files; importing replaces the current deck after confirmation.</p>
+<button type="button" id="export" class="secondary">Export backup</button>
+<label class="file">Import backup <input type="file" id="import" accept=".json,application/json"></label>
+<p id="notice" role="status"></p><ul id="list"></ul></section>
+</main><script>
+const $ = id => document.getElementById(id);
+const KEY = 'pocket-cards-v1';
+let deck = [], index = 0, revealed = false;
+function valid(data) {
+return Array.isArray(data) && data.length <= 10000 && data.every(c =>
+c && typeof c.front === 'string' && c.front.trim() && c.front.length <= 2000 &&
+typeof c.back === 'string' && c.back.trim() && c.back.length <= 4000);
+}
+try {
+const saved = JSON.parse(localStorage.getItem(KEY) || '[]');
+if (valid(saved)) deck = saved;
+else $('notice').textContent = 'Saved deck is invalid; restore a backup.';
+} catch (e) {
+$('notice').textContent = 'Storage unavailable or invalid; keep a backup.';
+}
+function save() {
+try { localStorage.setItem(KEY, JSON.stringify(deck)); }
+catch (e) { $('notice').textContent = 'Could not save in this browser. Export a backup.'; }
+}
+function draw() {
+  if (index >= deck.length) index = 0;
+  const card = deck[index];
+  $('count').textContent = card ? 'Card ' + (index + 1) + ' of ' + deck.length : 'No cards yet';
+  $('front').textContent = card ? card.front : 'Add a question to begin.';
+  $('answer').textContent = card ? card.back : '';
+  $('answer').hidden = !card || !revealed;
+  $('reveal').disabled = !card;
+  $('next').disabled = !card;
+  $('export').disabled = !card;
+  $('reveal').textContent = revealed ? 'Hide answer' : 'Show answer';
+  const list = $('list');
+  list.replaceChildren();
+  deck.forEach((c, i) => {
+    const row = document.createElement('li');
+    const question = document.createElement('span');
+    question.textContent = c.front;
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'secondary'; remove.textContent = 'Delete';
+    remove.setAttribute('aria-label', 'Delete: ' + c.front.slice(0, 60));
+    remove.onclick = () => {
+      if (!confirm('Delete this card?')) return;
+      deck.splice(i, 1); index = 0; revealed = false; save(); draw();
+    };
+    row.append(question, remove); list.append(row);
+  });
+}
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const front = $('question').value.trim();
+  const back = $('response').value.trim();
+  if (!front || !back) { $('notice').textContent = 'Enter both sides.'; return; }
+  if (deck.length >= 10000) { $('notice').textContent = 'Deck limit reached.'; return; }
+  deck.push({front, back}); index = deck.length - 1; revealed = false;
+  save(); draw(); e.target.reset();
+});
+$('reveal').onclick = () => { revealed = !revealed; draw(); };
+$('next').onclick = () => {
+  if (!deck.length) return;
+  index = (index + 1) % deck.length; revealed = false; draw();
+};
+$('export').onclick = () => {
+  const blob = new Blob([JSON.stringify(deck, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'pocket-cards.json';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('import').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 5000000) throw new Error('Backup is too large.');
+    const incoming = JSON.parse(await file.text());
+    if (!valid(incoming)) throw new Error('Not a valid Pocket Cards backup.');
+    if (!confirm('Replace the current deck with this backup?')) return;
+    deck = incoming.map(c => ({front: c.front, back: c.back}));
+    index = 0; revealed = false;
+    $('notice').textContent = 'Backup imported.';
+    save(); draw();
+  } catch (err) {
+    $('notice').textContent = 'Import failed: ' + err.message;
+  } finally { e.target.value = ''; }
+};
+draw();
+</script></body></html>
